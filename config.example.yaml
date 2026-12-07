@@ -1,0 +1,29 @@
+# occupancy-analyzer 다중 카메라 설정 예시. 키 설명·우선순위는 README "다중 카메라"
+# 확인: occupancy-analyzer live --config cameras.yaml --dry-run
+
+# 공통(모든 카메라): 모델·추론·저장·MQTT
+model: yolo11n
+infer_fps: 5
+aggregate_seconds: 1
+timezone: Asia/Seoul
+# csv_dir: /data/csv           # 이미지 기본값
+# mqtt_host: broker            # 비우면 MQTT 끔
+# mqtt_state_topic: occupancy/{cam_id}/{stream}/state
+
+# 카메라 기본값(카메라 항목이 덮어씀)
+defaults:
+  streams: [sub]
+  stream_paths: {main: /onvif1, sub: /onvif2}
+  user: admin
+  password_file: /run/secrets/camera_password
+  # password_env: CAMERA_PASSWORD   # password_file 대신(셋 중 하나만)
+
+cameras:
+  - name: cam01
+    url: rtsp://192.168.1.10:554
+
+  - name: garage
+    url: rtsp://192.168.1.12:554
+    streams: [main, sub]
+    user: viewer
+    password_file: /run/secrets/garage_password
