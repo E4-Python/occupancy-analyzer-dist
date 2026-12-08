@@ -1,12 +1,12 @@
 # occupancy-analyzer 설치(Windows x64): wheel 로 uv tool 설치, occupancy-analyzer 를 PATH 에 등록
 # - wheel: 공개 배포 저장소 Release 에서 로그인 없이 HTTPS 로 받음(아래 판 고정).
 #   SHA256SUMS 를 먼저 받아 현재 OS 용 wheel 줄이 정확히 하나인지 보고, wheel 을 받은 뒤 sha256 대조(다르면 삭제·실패)
-#   - occupancy-analyzer: https://github.com/E4-Python/occupancy-analyzer-dist, endpoint: https://github.com/E4-Python/rtsp-endpoint-dist
-#   - 기준 주소는 환경변수 OCCUPANCY_ANALYZER_DIST_URL·RTSP_ENDPOINT_DIST_URL(…/releases/download 에 해당, 뒤에 /<태그>/<파일> 을 붙임)로 덮어씀(시험·미러용)
-# - 이 스크립트를 파일(-File)로 실행했고 같은 폴더에 occupancy_analyzer·rtsp_endpoint wheel 이 있으면 받지 않고 그것을 씀
+#   - occupancy-analyzer: https://github.com/E4-Python/occupancy-analyzer-dist, 의존 wheel: 아래 $DistDeps 목록의 배포 저장소
+#   - 기준 주소는 환경변수 OCCUPANCY_ANALYZER_DIST_URL·<의존 wheel 이름 대문자>_DIST_URL(예 E4CLI_DIST_URL,
+#     …/releases/download 에 해당, 뒤에 /<태그>/<파일> 을 붙임)로 덮어씀(시험·미러용)
+# - 이 스크립트를 파일(-File)로 실행했고 같은 폴더에 occupancy_analyzer wheel 과 목록의 의존 wheel 이 모두 있으면 받지 않고 그것을 씀
 #   (오프라인 설치. 폴더에 두 OS wheel 이 섞여 있어도 현재 OS 용을 고름)
-# - rtsp-endpoint 는 PyPI 에 없는(동명 패키지 위험) 패키지라 반드시 로컬 wheel 경로로 설치
-# - torch·torchvision 은 CPU 판(--torch-backend cpu, 안 되면 PyTorch CPU 색인), opencv-python 은 빼고 headless 만
+# - 의존 wheel(e4cli·rtsp-endpoint)은 PyPI 에서 받지 않는(동명 패키지 위험) 패키지라 반드시 로컬 wheel 경로로 설치
 # - 다시 실행하면 --reinstall 로 갱신. 돌던 서비스(작업 스케줄러 \occupancy-analyzer\)는 정지 표지로 멈췄다가
 #   다시 시작, 백그라운드 실행은 정지(다시 시작은 사용자). 실행 중이면 파일 잠금으로 설치 실패하기 때문
 # 한 줄 설치(배포 저장소 main 의 이 파일. raw 응답이 charset=utf-8 이라 PS 5.1 irm 도 한글을 UTF-8 로 풂):
@@ -39,12 +39,14 @@
     try {
 
         # Release 첨부 때 CI(scripts/fill_install_tags.py)가 채움
-        $AppTag = 'v0.6.0'
-        $EndpointTag = 'v0.1.1'
+        $AppTag = 'v0.7.0'
         $AppDistUrl = if ($env:OCCUPANCY_ANALYZER_DIST_URL) { $env:OCCUPANCY_ANALYZER_DIST_URL } else { 'https://github.com/E4-Python/occupancy-analyzer-dist/releases/download' }
-        $EndpointDistUrl = if ($env:RTSP_ENDPOINT_DIST_URL) { $env:RTSP_ENDPOINT_DIST_URL } else { 'https://github.com/E4-Python/rtsp-endpoint-dist/releases/download' }
         $AppGlob = 'occupancy_analyzer-*-cp315-cp315-win_amd64.whl'
-        $EndpointGlob = 'rtsp_endpoint-*-cp315-cp315-win_amd64.whl'
+        # 의존 dist wheel 목록: wheel 이름·공개 배포 저장소·태그(태그는 pyproject [tool.uv.sources] 의 고정 태그)
+        $DistDeps = @(
+            @{ Wheel = 'e4cli'; Repo = 'E4-Python/cli-base-dist'; Tag = 'v0.1.0' },
+            @{ Wheel = 'rtsp_endpoint'; Repo = 'E4-Python/rtsp-endpoint-dist'; Tag = 'v0.1.1' }
+        )
         $TaskPath = '\occupancy-analyzer\'
         $StateDir = Join-Path $env:LOCALAPPDATA 'occupancy-analyzer'
         # 블록 안 상태(함수가 고쳐 쓰는 값). $script: 는 iex 때 부른 세션의 범위라 쓰지 않음
@@ -93,7 +95,7 @@
             [Console]::Error.WriteLine($Message)
         }
 
-        if (($AppTag + $EndpointTag).Contains('__')) {
+        if (($AppTag + (($DistDeps | ForEach-Object { $_.Tag }) -join '')).Contains('__')) {
             Fail "판 정보 없음(자리표시 미치환): 배포 저장소의 install.ps1 사용(irm https://github.com/E4-Python/occupancy-analyzer-dist/raw/main/install.ps1 | iex)"
         }
 
@@ -134,6 +136,13 @@
             return $found[0]
         }
 
+        # 의존 wheel 의 기준 주소(<wheel 이름 대문자>_DIST_URL 환경변수가 있으면 그것)
+        function Get-DistUrl($Dep) {
+            $override = [Environment]::GetEnvironmentVariable($Dep.Wheel.ToUpperInvariant() + '_DIST_URL')
+            if ($override) { return $override }
+            return "https://github.com/$($Dep.Repo)/releases/download"
+        }
+
         # SHA256SUMS → wheel → sha256 대조 순으로 받아 wheel 경로 반환(불일치면 받은 파일 삭제·실패)
         function Get-VerifiedWheel([string]$BaseUrl, [string]$Tag, [string]$Pattern, [string]$Folder) {
             $base = "$BaseUrl/$Tag"
@@ -159,8 +168,9 @@
 
         # 파일(-File)로 실행했을 때만 같은 폴더의 wheel 을 씀(오프라인 설치, irm | iex 는 늘 받음). 판 고정 설치는 스크립트를
         # %TEMP% 에 저장해 실행하므로 스크립트 폴더가 %TEMP% 자체면 거기 있는 wheel 을 믿지 않고 받음
+        # occupancy-analyzer 와 목록의 의존 wheel 이 모두 폴더에 있어야 폴더 wheel 을 씀(하나라도 없으면 모두 받음)
         $app = $null
-        $endpoint = $null
+        $depWheels = @()
         if ($ScriptPath) {
             $dir = Split-Path -Parent $ScriptPath
             # GetTempPath 는 TEMP 환경 변수가 없어도 예외 없이 임시 폴더를 돌려줌
@@ -169,20 +179,35 @@
                 Note "스크립트 폴더가 TEMP 라 폴더 wheel 을 쓰지 않고 받음: $dir"
             } else {
                 $app = Select-Wheel $dir 'occupancy_analyzer'
-                $endpoint = Select-Wheel $dir 'rtsp_endpoint'
-                if ($app -and $endpoint) {
-                    Note "폴더 wheel 사용(해시 대조 없음): $(Split-Path -Leaf $app), $(Split-Path -Leaf $endpoint)"
+                if ($app) {
+                    foreach ($dep in $DistDeps) {
+                        $w = Select-Wheel $dir $dep.Wheel
+                        if (-not $w) { $app = $null; $depWheels = @(); break }
+                        $depWheels += $w
+                    }
+                }
+                if ($app) {
+                    Note "폴더 wheel 사용(해시 대조 없음): $(Split-Path -Leaf $app) 외 의존 wheel"
                 }
             }
         }
-        if (-not $app -or -not $endpoint) {
+        if (-not $app) {
             $dl = Join-Path ([IO.Path]::GetTempPath()) ('occupancy-analyzer-wheels-' + [guid]::NewGuid().ToString('N'))
             $state.DownloadDir = $dl
-            Note "wheel 다운로드: $AppDistUrl/$AppTag, $EndpointDistUrl/$EndpointTag"
+            Note "wheel 다운로드: $AppDistUrl/$AppTag"
             $app = Get-VerifiedWheel $AppDistUrl $AppTag $AppGlob (Join-Path $dl 'app')
-            $endpoint = Get-VerifiedWheel $EndpointDistUrl $EndpointTag $EndpointGlob (Join-Path $dl 'endpoint')
+            $depWheels = @()
+            foreach ($dep in $DistDeps) {
+                $url = Get-DistUrl $dep
+                Note "wheel 다운로드: $url/$($dep.Tag)"
+                $depWheels += Get-VerifiedWheel $url $dep.Tag "$($dep.Wheel)-*-cp315-cp315-win_amd64.whl" (Join-Path $dl $dep.Wheel)
+            }
         }
-        Note "설치 대상: $(Split-Path -Leaf $app), $(Split-Path -Leaf $endpoint)"
+        # 의존 wheel 마다 --with <경로>
+        $withArgs = @()
+        foreach ($w in $depWheels) { $withArgs += '--with'; $withArgs += $w }
+        $names = @($app) + $depWheels | ForEach-Object { Split-Path -Leaf $_ }
+        Note "설치 대상: $($names -join ', ')"
 
         # 이번 실행의 PATH 앞에 폴더 추가(사용자 PATH 영구 등록은 uv 설치 스크립트·uv tool update-shell 몫)
         function Add-SessionPath([string]$Path) {
@@ -322,11 +347,13 @@
         if ($LASTEXITCODE -ne 0) {
             Fail "Python $stable 설치 실패: 종료 코드 $LASTEXITCODE"
         }
+        # --- 앱 고유: 설치 명령(추가 색인·overrides·--torch-backend 등이 필요하면 여기서) ---
+        # torch·torchvision 은 CPU 판(--torch-backend cpu, 안 되면 PyTorch CPU 색인), opencv-python 은 빼고 headless 만
         # ultralytics 가 끌어오는 opencv-python(GUI 판)은 빼고 opencv-python-headless 만(둘 다 cv2 를 씀)
         $overrides = Join-Path ([IO.Path]::GetTempPath()) ('oa-overrides-' + [guid]::NewGuid().ToString('N') + '.txt')
         [IO.File]::WriteAllText($overrides, "opencv-python ; sys_platform == 'never'`n", (New-Object System.Text.UTF8Encoding $false))
         function Install-App([string[]]$Extra) {
-            & $uv tool install --reinstall --managed-python --python $stable $app --with $endpoint --overrides $overrides @Extra
+            & $uv tool install --reinstall --managed-python --python $stable $app --overrides $overrides @withArgs @Extra
             return $LASTEXITCODE
         }
         Note '설치: torch CPU 판(uv tool install --torch-backend cpu)'
@@ -336,6 +363,7 @@
             $code = Install-App @('--index', 'https://download.pytorch.org/whl/cpu', '--index-strategy', 'unsafe-best-match')
         }
         Remove-Item -LiteralPath $overrides -ErrorAction SilentlyContinue
+        # --- 앱 고유 끝 ---
         if ($code -ne 0) {
             Fail "uv tool install 실패: 종료 코드 $code"
         }
@@ -347,7 +375,8 @@
         $toolPython = Join-Path $toolDir 'occupancy-analyzer\Scripts\python.exe'
         $exe = Join-Path $binDir 'occupancy-analyzer.exe'
 
-        # 사용자 환경변수(CONFIG_FILE·RTSP_* 등)를 뺀 자식 환경에서 실행. 이 셸의 환경은 바꾸지 않음
+        # 사용자 환경변수(CONFIG_FILE 등)를 뺀 자식 환경에서 실행. 이 셸의 환경은 바꾸지 않음
+        # 사용자 설정 폴더(init 이 만든 %APPDATA%\occupancy-analyzer\config.yaml)도 읽지 않게 APPDATA 를 없는 폴더로 바꿈
         function Invoke-Clean([string]$File, [string[]]$Arguments) {
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = $File
@@ -355,12 +384,17 @@
             $psi.UseShellExecute = $false
             $psi.RedirectStandardOutput = $true
             $psi.RedirectStandardError = $true
-            $pattern = '^(CONFIG_FILE|STREAMS|STREAM_PATHS|RTSP_.*|CAM_ID|MQTT_.*|MODEL|MODELS_DIR|CSV_DIR|INFER_FPS|AGGREGATE_SECONDS|TIMEZONE|LOG_LEVEL|LOG_FILE|HEALTH_FILE|RECORDINGS_DIR)$'
+            # --- 앱 고유: 설치 확인에서 뺄 사용자 환경변수(앱이 읽는 설정 변수를 더함) ---
+            $pattern = '^(CONFIG_FILE|OCCUPANCY_ANALYZER_CONFIG|STREAMS|STREAM_PATHS|RTSP_.*|CAM_ID|MQTT_.*|MODEL|MODELS_DIR|CSV_DIR|INFER_FPS|AGGREGATE_SECONDS|TIMEZONE|LOG_LEVEL|LOG_FILE|HEALTH_FILE|RECORDINGS_DIR)$'
+            # --- 앱 고유 끝 ---
             foreach ($name in @($psi.EnvironmentVariables.Keys)) {
                 if ($name -match $pattern) { $psi.EnvironmentVariables.Remove($name) }
             }
+            # --- 앱 고유: 설치 확인용 환경변수(설정 없이 dry-run 이 돌게, 예 $psi.EnvironmentVariables['X'] = '시험값') ---
             $psi.EnvironmentVariables['RTSP_BASE_URL'] = 'rtsp://192.0.2.1:554/cam01'
+            # --- 앱 고유 끝 ---
             $psi.EnvironmentVariables['PYTHONUTF8'] = '1'
+            $psi.EnvironmentVariables['APPDATA'] = Join-Path ([IO.Path]::GetTempPath()) ('occupancy-analyzer-noconfig-' + [guid]::NewGuid().ToString('N'))
             $p = [System.Diagnostics.Process]::Start($psi)
             $out = $p.StandardOutput.ReadToEndAsync()
             $err = $p.StandardError.ReadToEndAsync()
@@ -376,6 +410,7 @@
         if ($level.Code -ne 0 -or -not $levelText.StartsWith('final ')) {
             Fail "설치 확인 실패: 도구 Python 이 정식판 아님 또는 실행 실패(출력 '$levelText', 종료 코드 $($level.Code)). install.ps1 다시 실행"
         }
+        # --- 앱 고유: 설치 확인(컴파일 모듈을 실제로 타는 설정 없는 dry-run) ---
         $dry = Invoke-Clean $exe @('live', '--dry-run')
         if ($dry.Code -ne 0) {
             [Console]::Error.WriteLine($dry.Err)
@@ -398,6 +433,7 @@ print(torch.__version__, cv2.__version__)
             Fail "설치 확인 실패: torch·opencv 검사 종료 코드 $($libs.Code)"
         }
         Note "설치 확인: Python $levelText, torch·opencv $($libs.Out.Trim()), occupancy-analyzer live --dry-run 성공"
+        # --- 앱 고유 끝 ---
         Restart-StoppedTasks
 
         $onPath = ($env:Path -split ';') | Where-Object { $_.TrimEnd('\') -ieq $binDir.TrimEnd('\') }
@@ -406,6 +442,9 @@ print(torch.__version__, cv2.__version__)
         } else {
             Note "설치 완료. $binDir 가 PATH 에 없음: uv tool update-shell 실행 뒤 새 창에서 occupancy-analyzer 사용"
         }
+        # --- 앱 고유: 설치 뒤 안내 ---
+        Note "다음: occupancy-analyzer init 으로 설정 파일($(Join-Path $env:APPDATA 'occupancy-analyzer\config.yaml'))을 만들고 고친 뒤 occupancy-analyzer live --dry-run, occupancy-analyzer service install"
+        # --- 앱 고유 끝 ---
         while ($Error.Count -gt $errorBase) { $Error.RemoveAt(0) }
         if ($ScriptPath) { exit 0 }
     } finally {
