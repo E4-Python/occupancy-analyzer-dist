@@ -1,29 +1,22 @@
-# occupancy-analyzer 다중 카메라 설정 예시. 키 설명·우선순위는 README "다중 카메라"
-# 확인: occupancy-analyzer live --config cameras.yaml --dry-run
-
-# 공통(모든 카메라): 모델·추론·저장·MQTT
+# occupancy-analyzer 설정. 키 설명: docs/config.md(다중 카메라·MQTT·카메라별 덮어쓰기 예시 포함)
+# 확인: occupancy-analyzer live --dry-run
 model: yolo11n
 infer_fps: 5
 aggregate_seconds: 1
-timezone: Asia/Seoul
-# csv_dir: /data/csv           # 이미지 기본값
-# mqtt_host: broker            # 비우면 MQTT 끔
-# mqtt_state_topic: occupancy/{cam_id}/{stream}/state
+# decode_threads: 1               # 디코더 스레드 수(0=자동·코어 수, 기본 live 1·batch 0)
+timezone: Asia/Seoul              # 녹화 파일 이름 해석·CSV 시각·파일 날짜
+csv_dir: ~/Documents/occupancy-analyzer
+recordings_dir: ~/Videos/rtsp-recorder   # batch 기준 폴더(rtsp-recorder 기본 저장 위치)
+# mqtt_host: broker               # 있으면 MQTT 발행
 
-# 카메라 기본값(카메라 항목이 덮어씀)
 defaults:
   streams: [sub]
   stream_paths: {main: /onvif1, sub: /onvif2}
   user: admin
-  password_file: /run/secrets/camera_password
-  # password_env: CAMERA_PASSWORD   # password_file 대신(셋 중 하나만)
+  password_file: password         # 설정 파일 옆 password 파일
+  # password_env: CAMERA_PASSWORD
+  # password: "..."
 
 cameras:
-  - name: cam01
-    url: rtsp://192.168.1.10:554
-
-  - name: garage
-    url: rtsp://192.168.1.12:554
-    streams: [main, sub]
-    user: viewer
-    password_file: /run/secrets/garage_password
+  - name: camera01                # rtsp-recorder 와 같은 이름이면 live·batch 의 cam_id 가 같음
+    url: rtsp://192.168.0.150:554

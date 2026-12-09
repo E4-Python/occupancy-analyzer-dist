@@ -21,12 +21,12 @@
 set -eu
 
 # Release 첨부 때 CI(scripts/fill_install_tags.py)가 채움
-APP_TAG="v0.7.0"
+APP_TAG="v0.8.0"
 APP_DIST_URL="${OCCUPANCY_ANALYZER_DIST_URL:-https://github.com/E4-Python/occupancy-analyzer-dist/releases/download}"
 APP_GLOB='occupancy_analyzer-*-cp315-cp315-*manylinux*x86_64*.whl'
 # 의존 dist wheel 목록: 한 줄에 `<wheel 이름> <공개 배포 저장소> <태그>`(태그는 pyproject [tool.uv.sources] 의 고정 태그)
-DIST_DEPS="e4cli E4-Python/cli-base-dist v0.1.0
-rtsp_endpoint E4-Python/rtsp-endpoint-dist v0.1.1"
+DIST_DEPS="e4cli E4-Python/cli-base-dist v0.3.0
+rtsp_endpoint E4-Python/rtsp-endpoint-dist v0.2.0"
 
 note() { echo "$*" >&2; }
 # 설치 전에 멈춘 서비스 목록(실패해도 다시 시작)
